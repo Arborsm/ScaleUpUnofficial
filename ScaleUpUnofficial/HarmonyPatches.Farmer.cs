@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Netcode;
+using StardewModdingAPI;
 using StardewValley;
 
 namespace ScaleUpUnofficial;
@@ -62,9 +63,14 @@ public partial class HarmonyPatches
         return false;
     }
 
-    /// <summary>农夫贴图倍率: 由总像素数相对原版 288x672 的比值开方得出(4x→4, 2x→2, 原版→1)。</summary>
-    internal static int GetPixelIndexStride(int pixelCount)
+    /// <summary>农夫调色板步长。安卓原版贴图的补边不计入倍率。</summary>
+    internal static int GetPixelIndexStride(int pixelCount, (int Width, int Height)? androidTextureSize = null)
     {
+        // 安卓会把 288×672 的原版贴图补齐到 512×1024。按面积推算会误判为 2 倍,
+        // 导致调色板采样落在透明像素上,重着色时连背景一起染色。
+        if (androidTextureSize is (512, 1024) && pixelCount == 512 * 1024)
+            return 1;
+
         const int vanillaPixelCount = 288 * 672;
         return pixelCount > vanillaPixelCount
             ? (int)Math.Round(Math.Sqrt(pixelCount / (double)vanillaPixelCount))
@@ -72,9 +78,13 @@ public partial class HarmonyPatches
     }
 
     /// <summary>HD 农夫纹理的调色板参考像素索引按贴图倍率换算(移植自 SpritesInDetail,原版只认 4 倍)。</summary>
-    private static bool GeneratePixelIndices(int source_color_index, string texture_name, Color[] pixels)
+    private static bool GeneratePixelIndices(int source_color_index, string texture_name, Color[] pixels,
+        Texture2D? ___baseTexture)
     {
-        var stride = GetPixelIndexStride(pixels.Length);
+        (int Width, int Height)? androidTextureSize = Constants.TargetPlatform == GamePlatform.Android && ___baseTexture != null
+            ? (___baseTexture.Width, ___baseTexture.Height)
+            : null;
+        var stride = GetPixelIndexStride(pixels.Length, androidTextureSize);
         var color = pixels[source_color_index * stride];
         var list = new List<int>();
         for (var i = 0; i < pixels.Length; i++)
